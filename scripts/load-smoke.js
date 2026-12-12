@@ -1,12 +1,13 @@
 const { performance } = require('perf_hooks');
 
 const baseUrl = String(process.env.LOAD_TEST_BASE_URL || 'http://127.0.0.1:4210').replace(/\/$/, '');
-const concurrency = Math.max(1, Math.min(Number(process.env.LOAD_TEST_CONCURRENCY || 25), 200));
+const concurrency = Math.max(1, Math.min(Number(process.env.LOAD_TEST_CONCURRENCY || 25), 1000));
 const requests = Math.max(concurrency, Math.min(Number(process.env.LOAD_TEST_REQUESTS || 250), 10000));
 const timeoutMs = Math.max(1000, Number(process.env.LOAD_TEST_TIMEOUT_MS || 10000));
 const latencies = [];
 let failures = 0;
 let cursor = 0;
+const failureKinds = {};
 
 async function worker() {
   while (cursor < requests) {
@@ -14,10 +15,16 @@ async function worker() {
     const started = performance.now();
     try {
       const response = await fetch(`${baseUrl}/ready`, { signal: AbortSignal.timeout(timeoutMs) });
-      if (!response.ok) failures += 1;
+      if (!response.ok) {
+        failures += 1;
+        const key = `http_${response.status}`;
+        failureKinds[key] = (failureKinds[key] || 0) + 1;
+      }
       await response.arrayBuffer();
-    } catch {
+    } catch (error) {
       failures += 1;
+      const key = error?.name || 'network_error';
+      failureKinds[key] = (failureKinds[key] || 0) + 1;
     } finally {
       latencies.push(performance.now() - started);
     }
@@ -35,6 +42,7 @@ async function worker() {
     requests,
     concurrency,
     failures,
+    failure_kinds: failureKinds,
     requests_per_second: Number((requests / (duration / 1000)).toFixed(1)),
     p50_ms: Number(percentile(0.5).toFixed(1)),
     p95_ms: Number(percentile(0.95).toFixed(1)),

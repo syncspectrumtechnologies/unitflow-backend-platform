@@ -109,6 +109,15 @@ function optionalLogoUrl(obj, key) {
   const dataUrlMatch = value.match(/^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/);
   if (dataUrlMatch) {
     if (value.length > 700000) throw httpError(400, `${key} is too large`);
+    let bytes;
+    try {
+      bytes = Buffer.from(dataUrlMatch[2], 'base64');
+    } catch {
+      throw httpError(400, `${key} contains invalid image data`);
+    }
+    const isPng = bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const isJpeg = bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
+    if (!isPng && !isJpeg) throw httpError(400, `${key} must contain a real PNG or JPG image`);
     obj[key] = value;
     return;
   }
